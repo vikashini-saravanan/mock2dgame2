@@ -59,6 +59,8 @@ const ui = {
   instructionsBtn: document.getElementById("instructionsBtn"),
   backBtn: document.getElementById("backBtn"),
   hudState: document.getElementById("hudState"),
+  hudVials: document.getElementById("hudVials"),
+  hudHp: document.getElementById("hudHp"),
   hudPos: document.getElementById("hudPos"),
   hudFps: document.getElementById("hudFps"),
 };
@@ -96,9 +98,20 @@ const game = {
     walkCycle: 0,
     bobOffset: 0,
     tilt: 0,
+    hp: 3,
+    maxHp: 3,
+    invulnTimer: 0,
     trail: [],
     trailTimer: 0,
   },
+  // Collectible aether vials & patrolling clockwork hazards
+  vials: [],
+  vialsCollected: 0,
+  hazards: [
+    { x: 260, y: 454, minX: 160, maxX: 390, r: 14, speed: 78, dir: 1, angle: 0 },
+    { x: 700, y: 454, minX: 570, maxX: 800, r: 14, speed: 84, dir: -1, angle: 0 },
+  ],
+  particles: [],
   // Brass clockwork platforms inside the pocket watch chamber
   platforms: [
     // Main laboratory floor deck
@@ -158,6 +171,61 @@ function createMotes(count) {
     });
   }
   return motes;
+}
+
+function createVials() {
+  return [
+    { x: 198, y: 344, r: 10, collected: false, phase: 0.2 },
+    { x: 762, y: 344, r: 10, collected: false, phase: 1.1 },
+    { x: 480, y: 262, r: 10, collected: false, phase: 2.0 },
+    { x: 222, y: 182, r: 10, collected: false, phase: 2.9 },
+    { x: 738, y: 182, r: 10, collected: false, phase: 3.7 },
+    { x: 480, y: 104, r: 11, collected: false, phase: 4.5 },
+  ];
+}
+
+function spawnBurst(x, y, color, count = 10) {
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+    const speed = 45 + Math.random() * 110;
+    game.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: 2 + Math.random() * 2.5,
+      color,
+      life: 0.42,
+      maxLife: 0.42,
+    });
+  }
+}
+
+function circleOverlap(ax, ay, ar, bx, by, br) {
+  const dx = ax - bx;
+  const dy = ay - by;
+  const sum = ar + br;
+  return dx * dx + dy * dy <= sum * sum;
+}
+
+function updateHudStats() {
+  ui.hudVials.textContent = `${game.vialsCollected}/${game.vials.length}`;
+  ui.hudHp.textContent = String(game.player.hp);
+}
+
+function resetRun() {
+  const p = game.player;
+  p.x = CONFIG.width / 2;
+  p.y = 446;
+  p.vx = 0;
+  p.vy = 0;
+  p.hp = p.maxHp;
+  p.invulnTimer = 0;
+  p.trail.length = 0;
+  game.vials = createVials();
+  game.vialsCollected = 0;
+  game.particles.length = 0;
+  updateHudStats();
 }
 
 function setupCanvas() {
@@ -279,6 +347,33 @@ function update(dt) {
       plat.x = nextX;
     } else {
       plat.dx = 0;
+    }
+  }
+
+  // Update patrolling clockwork hazard cogs
+  for (let i = 0; i < game.hazards.length; i++) {
+    const h = game.hazards[i];
+    h.x += h.speed * h.dir * dt;
+    h.angle += h.dir * dt * 4.5;
+    if (h.x <= h.minX) {
+      h.x = h.minX;
+      h.dir = 1;
+    } else if (h.x >= h.maxX) {
+      h.x = h.maxX;
+      h.dir = -1;
+    }
+  }
+
+  // Update burst particles
+  for (let i = game.particles.length - 1; i >= 0; i--) {
+    const pt = game.particles[i];
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.vx *= 0.94;
+    pt.vy *= 0.94;
+    pt.life -= dt;
+    if (pt.life <= 0) {
+      game.particles.splice(i, 1);
     }
   }
 
@@ -412,6 +507,46 @@ function update(dt) {
     p.trail[i].life -= dt;
     if (p.trail[i].life <= 0) {
       p.trail.splice(i, 1);
+    }
+  }
+
+  // Invulnerability countdown after hazard hit
+  if (p.invulnTimer > 0) {
+    p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+  }
+
+  // Collision check: player vs collectible aether vials
+  for (let i = 0; i < game.vials.length; i++) {
+    const v = game.vials[i];
+    if (v.collected) continue;
+    const vy = v.y + Math.sin(game.elapsed * 3.2 + v.phase) * 5;
+    if (circleOverlap(p.x, p.y - 2, p.radius, v.x, vy, v.r + 2)) {
+      v.collected = true;
+      game.vialsCollected += 1;
+      spawnBurst(v.x, vy, CONFIG.colors.aether, 12);
+      updateHudStats();
+    }
+  }
+
+  // Collision check: player vs patrolling saw-cog hazards
+  if (p.invulnTimer <= 0) {
+    for (let i = 0; i < game.hazards.length; i++) {
+      const h = game.hazards[i];
+      if (circleOverlap(p.x, p.y, p.radius - 3, h.x, h.y, h.r)) {
+        p.hp = Math.max(0, p.hp - 1);
+        p.invulnTimer = 1.1;
+        // Knockback impulse away from hazard
+        const pushDir = p.x < h.x ? -1 : 1;
+        p.vx = pushDir * 240;
+        p.vy = -290;
+        p.grounded = false;
+        spawnBurst(p.x, p.y, CONFIG.colors.ruby, 14);
+        updateHudStats();
+        if (p.hp <= 0) {
+          resetRun();
+        }
+        break;
+      }
     }
   }
 
@@ -990,11 +1125,85 @@ function drawPlatforms() {
   }
 }
 
+function drawVials() {
+  for (let i = 0; i < game.vials.length; i++) {
+    const v = game.vials[i];
+    if (v.collected) continue;
+    const bobY = v.y + Math.sin(game.elapsed * 3.2 + v.phase) * 5;
+
+    ctx.save();
+    ctx.translate(v.x, bobY);
+
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+    glow.addColorStop(0, "rgba(92, 200, 215, 0.5)");
+    glow.addColorStop(1, "rgba(92, 200, 215, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cork & neck
+    ctx.fillStyle = CONFIG.colors.brassBright;
+    ctx.fillRect(-3.5, -12, 7, 5);
+
+    // Glass bulb
+    ctx.fillStyle = "rgba(92, 200, 215, 0.85)";
+    ctx.strokeStyle = CONFIG.colors.brassBright;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 1, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glass highlight
+    ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.beginPath();
+    ctx.arc(-2.5, -2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+function drawHazards() {
+  for (let i = 0; i < game.hazards.length; i++) {
+    const h = game.hazards[i];
+    ctx.save();
+
+    const glow = ctx.createRadialGradient(h.x, h.y, 2, h.x, h.y, h.r + 14);
+    glow.addColorStop(0, "rgba(184, 59, 77, 0.42)");
+    glow.addColorStop(1, "rgba(184, 59, 77, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, h.r + 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawMiniGear(h.x, h.y, h.r, 10, h.angle, CONFIG.colors.ruby);
+    ctx.restore();
+  }
+}
+
+function drawParticles() {
+  for (let i = 0; i < game.particles.length; i++) {
+    const pt = game.particles[i];
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 function render() {
   drawBackground();
   drawHorologyMotif();
   drawMotes();
   drawPlatforms();
+  drawVials();
+  drawHazards();
+  drawParticles();
   drawPlayer();
 }
 
@@ -1025,6 +1234,7 @@ function loop(timestamp) {
 
 function init() {
   game.motes = createMotes(36);
+  resetRun();
   setupCanvas();
   bindEvents();
   setState(GameState.TITLE);
