@@ -60,6 +60,7 @@ const ui = {
   backBtn: document.getElementById("backBtn"),
   hudState: document.getElementById("hudState"),
   hudVials: document.getElementById("hudVials"),
+  hudFractions: document.getElementById("hudFractions"),
   hudHp: document.getElementById("hudHp"),
   hudPos: document.getElementById("hudPos"),
   hudFps: document.getElementById("hudFps"),
@@ -112,6 +113,18 @@ const game = {
     { x: 700, y: 454, minX: 570, maxX: 800, r: 14, speed: 84, dir: -1, angle: 0 },
   ],
   particles: [],
+  // Escapement-pallet alembic mechanism mounted on the apex dais
+  alembic: {
+    x: 480,
+    y: 112,
+    range: 86,
+    palletAngle: 0,
+    escapeAngle: 0,
+    tickBoost: 0,
+    fractions: 0,
+    storedVials: 0,
+    playerInRange: false,
+  },
   // Brass clockwork platforms inside the pocket watch chamber
   platforms: [
     // Main laboratory floor deck
@@ -210,7 +223,21 @@ function circleOverlap(ax, ay, ar, bx, by, br) {
 
 function updateHudStats() {
   ui.hudVials.textContent = `${game.vialsCollected}/${game.vials.length}`;
+  ui.hudFractions.textContent = String(game.alembic.fractions);
   ui.hudHp.textContent = String(game.player.hp);
+}
+
+function tryCondenseFraction() {
+  const a = game.alembic;
+  if (!a.playerInRange || a.storedVials <= 0) {
+    return;
+  }
+  a.storedVials -= 1;
+  a.fractions += 1;
+  a.tickBoost = 1.6;
+  spawnBurst(a.x, a.y - 10, CONFIG.colors.brassBright, 14);
+  spawnBurst(a.x, a.y + 4, CONFIG.colors.aether, 10);
+  updateHudStats();
 }
 
 function resetRun() {
@@ -224,6 +251,9 @@ function resetRun() {
   p.trail.length = 0;
   game.vials = createVials();
   game.vialsCollected = 0;
+  game.alembic.fractions = 0;
+  game.alembic.storedVials = 0;
+  game.alembic.tickBoost = 0;
   game.particles.length = 0;
   updateHudStats();
 }
@@ -286,6 +316,10 @@ function bindEvents() {
         setState(GameState.PLAYING);
       }
       return;
+    }
+
+    if (key === "e" && game.state === GameState.PLAYING && !event.repeat) {
+      tryCondenseFraction();
     }
 
     input.keys.add(key);
@@ -363,6 +397,15 @@ function update(dt) {
       h.dir = -1;
     }
   }
+
+  // Update escapement-pallet alembic mechanism
+  const alb = game.alembic;
+  if (alb.tickBoost > 0) {
+    alb.tickBoost = Math.max(0, alb.tickBoost - dt);
+  }
+  const tickRate = alb.tickBoost > 0 ? 11 : 4.2;
+  alb.palletAngle = Math.sin(game.elapsed * tickRate) * 0.28;
+  alb.escapeAngle += dt * (alb.tickBoost > 0 ? 4.2 : 1.1);
 
   // Update burst particles
   for (let i = game.particles.length - 1; i >= 0; i--) {
@@ -523,6 +566,7 @@ function update(dt) {
     if (circleOverlap(p.x, p.y - 2, p.radius, v.x, vy, v.r + 2)) {
       v.collected = true;
       game.vialsCollected += 1;
+      game.alembic.storedVials += 1;
       spawnBurst(v.x, vy, CONFIG.colors.aether, 12);
       updateHudStats();
     }
@@ -549,6 +593,16 @@ function update(dt) {
       }
     }
   }
+
+  // Check if player is within range of the escapement-pallet alembic
+  alb.playerInRange = circleOverlap(
+    p.x,
+    p.y,
+    p.radius,
+    alb.x,
+    alb.y,
+    alb.range
+  );
 
   // Update visible position in HUD
   ui.hudPos.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
@@ -1196,11 +1250,88 @@ function drawParticles() {
   }
 }
 
+function drawAlembic() {
+  const a = game.alembic;
+  ctx.save();
+  ctx.translate(a.x, a.y);
+
+  // Ambient condensation glow
+  const glowRadius = a.tickBoost > 0 ? 74 : 52;
+  const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, glowRadius);
+  glow.addColorStop(
+    0,
+    a.tickBoost > 0 ? "rgba(239, 211, 133, 0.45)" : "rgba(92, 200, 215, 0.3)"
+  );
+  glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Escapement wheel behind the retort dome
+  drawMiniGear(0, -24, 18, 12, a.escapeAngle, CONFIG.colors.brassBright);
+
+  // Oscillating anchor pallet arm
+  ctx.save();
+  ctx.translate(0, -44);
+  ctx.rotate(a.palletAngle);
+  ctx.strokeStyle = CONFIG.colors.brassBright;
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-18, 8);
+  ctx.lineTo(0, 0);
+  ctx.lineTo(18, 8);
+  ctx.stroke();
+  ctx.fillStyle = CONFIG.colors.ruby;
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Glass alembic dome
+  ctx.fillStyle = "rgba(92, 200, 215, 0.24)";
+  ctx.strokeStyle = CONFIG.colors.brassBright;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 8, 22, Math.PI, 0);
+  ctx.lineTo(22, 28);
+  ctx.lineTo(-22, 28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Rising vapour inside the dome
+  for (let i = 0; i < 3; i++) {
+    const wy = 22 - ((game.elapsed * 22 + i * 11) % 28);
+    const wx = Math.sin(game.elapsed * 3 + i * 2) * 8;
+    ctx.fillStyle = "rgba(92, 200, 215, 0.55)";
+    ctx.beginPath();
+    ctx.arc(wx, wy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Interactive prompt when player is near the apex alembic
+  if (a.playerInRange && game.state === GameState.PLAYING) {
+    ctx.font = "12px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = a.storedVials > 0 ? CONFIG.colors.brassBright : CONFIG.colors.ink;
+    const label =
+      a.storedVials > 0
+        ? `[E] Condense Vapour (${a.storedVials} ready)`
+        : "Collect Aether Vials to Condense";
+    ctx.fillText(label, 0, -58);
+  }
+
+  ctx.restore();
+}
+
 function render() {
   drawBackground();
   drawHorologyMotif();
   drawMotes();
   drawPlatforms();
+  drawAlembic();
   drawVials();
   drawHazards();
   drawParticles();

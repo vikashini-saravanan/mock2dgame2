@@ -10,7 +10,7 @@
   <main class="game-shell">
     <header class="game-header">
       <h1>Horology Alembic</h1>
-      <p class="subtitle">Phase 8 &middot; Collision Detection</p>
+      <p class="subtitle">Phase 9 &middot; Alembic Mechanism</p>
     </header>
 
     <div class="canvas-frame">
@@ -31,8 +31,9 @@
             <ul class="instructions-list">
               <li><span>Move</span><strong>A / D or Left / Right</strong></li>
               <li><span>Jump</span><strong>Space / W / Up Arrow</strong></li>
+              <li><span>Condense</span><strong>E near the Apex Alembic</strong></li>
               <li><span>Pause</span><strong>P / Esc</strong></li>
-              <li><span>Goal</span><strong>Leap across the brass clockwork platforms.</strong></li>
+              <li><span>Goal</span><strong>Collect vials and condense vapour fractions.</strong></li>
             </ul>
             <button id="backBtn" class="btn btn-secondary" type="button">Back</button>
           </div>
@@ -43,10 +44,11 @@
     <footer class="hud-bar">
       <div class="hud-item">State: <span id="hudState">Title</span></div>
       <div class="hud-item">Vials: <span id="hudVials">0/6</span></div>
+      <div class="hud-item">Fractions: <span id="hudFractions">0</span></div>
       <div class="hud-item">HP: <span id="hudHp">3</span></div>
       <div class="hud-item">Pos: <span id="hudPos">480, 446</span></div>
       <div class="hud-item">FPS: <span id="hudFps">0</span></div>
-      <div class="hud-controls">A/D or Arrows: Move &middot; Space/W/Up: Jump &middot; P/Esc: Pause</div>
+      <div class="hud-controls">A/D: Move &middot; Space/W/Up: Jump &middot; E: Condense &middot; P/Esc: Pause</div>
     </footer>
   </main>
 
