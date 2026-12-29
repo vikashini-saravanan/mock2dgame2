@@ -41,6 +41,7 @@ const ROMAN_NUMERALS = [
 
 const GameState = {
   TITLE: "title",
+  INSTRUCTIONS: "instructions",
   PLAYING: "playing",
   PAUSED: "paused",
 };
@@ -52,7 +53,11 @@ const ui = {
   overlay: document.getElementById("overlay"),
   overlayTitle: document.getElementById("overlayTitle"),
   overlayMessage: document.getElementById("overlayMessage"),
+  titleActions: document.getElementById("titleActions"),
+  instructionsPanel: document.getElementById("instructionsPanel"),
   startBtn: document.getElementById("startBtn"),
+  instructionsBtn: document.getElementById("instructionsBtn"),
+  backBtn: document.getElementById("backBtn"),
   hudState: document.getElementById("hudState"),
   hudFps: document.getElementById("hudFps"),
 };
@@ -125,11 +130,23 @@ function setState(nextState) {
 
   if (nextState === GameState.TITLE) {
     ui.overlay.classList.remove("hidden");
+    ui.titleActions.classList.remove("hidden");
+    ui.instructionsPanel.classList.add("hidden");
+    ui.instructionsBtn.classList.remove("hidden");
     ui.overlayTitle.textContent = "Horology Alembic";
-    ui.overlayMessage.textContent = "Press Start to enter the clockwork workshop.";
-    ui.startBtn.textContent = "Start";
+    ui.overlayMessage.textContent = "Balance the gears. Distill the aether.";
+    ui.startBtn.textContent = "Start Game";
+  } else if (nextState === GameState.INSTRUCTIONS) {
+    ui.overlay.classList.remove("hidden");
+    ui.titleActions.classList.add("hidden");
+    ui.instructionsPanel.classList.remove("hidden");
+    ui.overlayTitle.textContent = "Instructions";
+    ui.overlayMessage.textContent = "Master the clockwork laboratory.";
   } else if (nextState === GameState.PAUSED) {
     ui.overlay.classList.remove("hidden");
+    ui.titleActions.classList.remove("hidden");
+    ui.instructionsPanel.classList.add("hidden");
+    ui.instructionsBtn.classList.add("hidden");
     ui.overlayTitle.textContent = "Paused";
     ui.overlayMessage.textContent = "The gears hold their breath.";
     ui.startBtn.textContent = "Resume";
@@ -179,6 +196,14 @@ function bindEvents() {
 
   ui.startBtn.addEventListener("click", () => {
     setState(GameState.PLAYING);
+  });
+
+  ui.instructionsBtn.addEventListener("click", () => {
+    setState(GameState.INSTRUCTIONS);
+  });
+
+  ui.backBtn.addEventListener("click", () => {
+    setState(GameState.TITLE);
   });
 }
 

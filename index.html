@@ -10,7 +10,7 @@
   <main class="game-shell">
     <header class="game-header">
       <h1>Horology Alembic</h1>
-      <p class="subtitle">Phase 2 &middot; Pocket Watch Background</p>
+      <p class="subtitle">Phase 3 &middot; Title Screen</p>
     </header>
 
     <div class="canvas-frame">
@@ -18,9 +18,23 @@
 
       <div id="overlay" class="overlay">
         <div class="overlay-card">
+          <div class="ornament" aria-hidden="true">&#10022; &horbar;&horbar;&horbar; &#9879; &horbar;&horbar;&horbar; &#10022;</div>
           <h2 id="overlayTitle">Horology Alembic</h2>
-          <p id="overlayMessage">Press Start to enter the clockwork workshop.</p>
-          <button id="startBtn" type="button">Start</button>
+          <p id="overlayMessage">Balance the gears. Distill the aether.</p>
+
+          <div id="titleActions" class="overlay-actions">
+            <button id="startBtn" class="btn btn-primary" type="button">Start Game</button>
+            <button id="instructionsBtn" class="btn btn-secondary" type="button">Instructions</button>
+          </div>
+
+          <div id="instructionsPanel" class="instructions-panel hidden">
+            <ul class="instructions-list">
+              <li><span>Move</span><strong>WASD / Arrow Keys</strong></li>
+              <li><span>Pause</span><strong>P / Esc</strong></li>
+              <li><span>Goal</span><strong>Guide the aether vessel through the clockwork chamber.</strong></li>
+            </ul>
+            <button id="backBtn" class="btn btn-secondary" type="button">Back</button>
+          </div>
         </div>
       </div>
     </div>
