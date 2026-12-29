@@ -79,12 +79,19 @@ const game = {
   player: {
     x: CONFIG.width / 2,
     y: CONFIG.height / 2 + 30,
+    vx: 0,
+    vy: 0,
     radius: 22,
-    speed: 220,
+    maxSpeed: 240,
+    accel: 1450,
+    friction: 1150,
     facing: 1, // 1 = right, -1 = left
     moving: false,
     walkCycle: 0,
     bobOffset: 0,
+    tilt: 0,
+    trail: [],
+    trailTimer: 0,
   },
   gears: [
     // Deep background structural gears
@@ -188,6 +195,11 @@ function bindEvents() {
     input.keys.delete(event.key.toLowerCase());
   });
 
+  // Prevent stuck keys if tab or window loses focus
+  window.addEventListener("blur", () => {
+    input.keys.clear();
+  });
+
   canvas.addEventListener("mousemove", (event) => {
     const rect = canvas.getBoundingClientRect();
     input.mouse.x = ((event.clientX - rect.left) / rect.width) * CONFIG.width;
@@ -239,31 +251,95 @@ function update(dt) {
   if (input.keys.has("d") || input.keys.has("arrowright")) moveX += 1;
 
   const p = game.player;
-  p.moving = moveX !== 0 || moveY !== 0;
+  const hasInput = moveX !== 0 || moveY !== 0;
 
-  if (p.moving) {
+  if (hasInput) {
     const length = Math.hypot(moveX, moveY);
     moveX /= length;
     moveY /= length;
+
+    p.vx += moveX * p.accel * dt;
+    p.vy += moveY * p.accel * dt;
+
     if (moveX < -0.01) p.facing = -1;
     else if (moveX > 0.01) p.facing = 1;
+  } else {
+    // Smooth friction deceleration when no movement keys are held
+    const speed = Math.hypot(p.vx, p.vy);
+    if (speed > 0) {
+      const drop = p.friction * dt;
+      const newSpeed = Math.max(0, speed - drop);
+      const scale = newSpeed / speed;
+      p.vx *= scale;
+      p.vy *= scale;
+    }
+  }
 
-    p.walkCycle += dt * 11;
-    p.bobOffset = Math.abs(Math.sin(p.walkCycle)) * 4;
+  // Clamp velocity to maxSpeed so diagonal movement is consistent
+  const currentSpeed = Math.hypot(p.vx, p.vy);
+  if (currentSpeed > p.maxSpeed) {
+    const clampScale = p.maxSpeed / currentSpeed;
+    p.vx *= clampScale;
+    p.vy *= clampScale;
+  }
+
+  const speedRatio = Math.min(1, Math.hypot(p.vx, p.vy) / p.maxSpeed);
+  p.moving = speedRatio > 0.08;
+
+  if (p.moving) {
+    p.walkCycle += dt * (4 + speedRatio * 9);
+    p.bobOffset = Math.abs(Math.sin(p.walkCycle)) * (1.5 + speedRatio * 3);
   } else {
     // Gentle idle breathing bob
     p.walkCycle += dt * 2.5;
     p.bobOffset = Math.sin(p.walkCycle) * 1.6;
   }
 
-  p.x += moveX * p.speed * dt;
-  p.y += moveY * p.speed * dt;
+  // Subtle lean in the horizontal velocity direction
+  const targetTilt = (p.vx / p.maxSpeed) * 0.1;
+  p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 10);
 
-  // Keep player inside the canvas bounds
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+
+  // Keep player inside the canvas bounds and damp velocity on walls
   const padX = p.radius + 10;
   const padY = p.radius + 14;
-  p.x = Math.max(padX, Math.min(CONFIG.width - padX, p.x));
-  p.y = Math.max(padY, Math.min(CONFIG.height - padY, p.y));
+  if (p.x < padX) {
+    p.x = padX;
+    p.vx = Math.max(0, p.vx);
+  } else if (p.x > CONFIG.width - padX) {
+    p.x = CONFIG.width - padX;
+    p.vx = Math.min(0, p.vx);
+  }
+  if (p.y < padY) {
+    p.y = padY;
+    p.vy = Math.max(0, p.vy);
+  } else if (p.y > CONFIG.height - padY) {
+    p.y = CONFIG.height - padY;
+    p.vy = Math.min(0, p.vy);
+  }
+
+  // Emit subtle aether trail while moving briskly
+  if (speedRatio > 0.35) {
+    p.trailTimer += dt;
+    if (p.trailTimer >= 0.045) {
+      p.trailTimer = 0;
+      p.trail.push({
+        x: p.x - p.facing * 8,
+        y: p.y + 12,
+        r: 2.5 + speedRatio * 2,
+        life: 0.35,
+        maxLife: 0.35,
+      });
+    }
+  }
+  for (let i = p.trail.length - 1; i >= 0; i--) {
+    p.trail[i].life -= dt;
+    if (p.trail[i].life <= 0) {
+      p.trail.splice(i, 1);
+    }
+  }
 
   // Update visible position in HUD
   ui.hudPos.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
@@ -528,10 +604,27 @@ function drawHorologyMotif() {
   drawPocketWatchDial();
 }
 
+function drawPlayerTrail() {
+  const trail = game.player.trail;
+  for (let i = 0; i < trail.length; i++) {
+    const t = trail[i];
+    const alpha = (t.life / t.maxLife) * 0.4;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = CONFIG.colors.aether;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, t.r * (t.life / t.maxLife), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 function drawPlayer() {
   const p = game.player;
   const stride = p.moving ? Math.sin(p.walkCycle) * 6 : 0;
   const armSwing = p.moving ? Math.sin(p.walkCycle) * 5 : Math.sin(game.elapsed * 2.5) * 1.5;
+
+  drawPlayerTrail();
 
   ctx.save();
   ctx.translate(p.x, p.y);
@@ -550,8 +643,9 @@ function drawPlayer() {
   ctx.ellipse(0, 22, 24, 8, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Flip horizontally based on facing direction
+  // Apply subtle velocity lean and flip horizontally based on facing direction
   ctx.save();
+  ctx.rotate(p.tilt);
   ctx.scale(p.facing, 1);
   ctx.translate(0, -p.bobOffset);
 
