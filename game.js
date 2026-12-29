@@ -60,6 +60,7 @@ const ui = {
   backBtn: document.getElementById("backBtn"),
   hudState: document.getElementById("hudState"),
   hudVials: document.getElementById("hudVials"),
+  hudVapour: document.getElementById("hudVapour"),
   hudFractions: document.getElementById("hudFractions"),
   hudHp: document.getElementById("hudHp"),
   hudPos: document.getElementById("hudPos"),
@@ -123,8 +124,12 @@ const game = {
     tickBoost: 0,
     fractions: 0,
     storedVials: 0,
+    vapourCharge: 0,
     playerInRange: false,
   },
+  // Rising vapour particles flowing through the chamber into the alembic
+  vapours: [],
+  vapourSpawnTimer: 0,
   // Brass clockwork platforms inside the pocket watch chamber
   platforms: [
     // Main laboratory floor deck
@@ -221,8 +226,23 @@ function circleOverlap(ax, ay, ar, bx, by, br) {
   return dx * dx + dy * dy <= sum * sum;
 }
 
+function spawnVapour() {
+  const startX = 160 + Math.random() * 640;
+  const isGold = Math.random() < 0.25;
+  game.vapours.push({
+    x: startX,
+    y: 458,
+    r: 6 + Math.random() * 5,
+    speedY: 42 + Math.random() * 28,
+    phase: Math.random() * Math.PI * 2,
+    stage: "rising", // "rising" -> "condensing"
+    color: isGold ? CONFIG.colors.brassBright : CONFIG.colors.aether,
+  });
+}
+
 function updateHudStats() {
   ui.hudVials.textContent = `${game.vialsCollected}/${game.vials.length}`;
+  ui.hudVapour.textContent = `${game.alembic.vapourCharge}/3`;
   ui.hudFractions.textContent = String(game.alembic.fractions);
   ui.hudHp.textContent = String(game.player.hp);
 }
@@ -235,6 +255,13 @@ function tryCondenseFraction() {
   a.storedVials -= 1;
   a.fractions += 1;
   a.tickBoost = 1.6;
+  // Pull nearby vapour particles into the alembic dome
+  for (let i = 0; i < game.vapours.length; i++) {
+    const v = game.vapours[i];
+    if (circleOverlap(a.x, a.y, 170, v.x, v.y, v.r)) {
+      v.stage = "condensing";
+    }
+  }
   spawnBurst(a.x, a.y - 10, CONFIG.colors.brassBright, 14);
   spawnBurst(a.x, a.y + 4, CONFIG.colors.aether, 10);
   updateHudStats();
@@ -253,7 +280,10 @@ function resetRun() {
   game.vialsCollected = 0;
   game.alembic.fractions = 0;
   game.alembic.storedVials = 0;
+  game.alembic.vapourCharge = 0;
   game.alembic.tickBoost = 0;
+  game.vapours.length = 0;
+  game.vapourSpawnTimer = 0;
   game.particles.length = 0;
   updateHudStats();
 }
@@ -406,6 +436,53 @@ function update(dt) {
   const tickRate = alb.tickBoost > 0 ? 11 : 4.2;
   alb.palletAngle = Math.sin(game.elapsed * tickRate) * 0.28;
   alb.escapeAngle += dt * (alb.tickBoost > 0 ? 4.2 : 1.1);
+
+  // Spawn and update vapour particles flowing into the alembic
+  game.vapourSpawnTimer += dt;
+  if (game.vapourSpawnTimer >= 0.85 && game.vapours.length < 10) {
+    game.vapourSpawnTimer = 0;
+    spawnVapour();
+  }
+  for (let i = game.vapours.length - 1; i >= 0; i--) {
+    const v = game.vapours[i];
+    if (v.stage === "condensing") {
+      // Spiral smoothly toward the alembic dome
+      const dx = alb.x - v.x;
+      const dy = alb.y - v.y;
+      v.x += dx * Math.min(1, dt * 6);
+      v.y += dy * Math.min(1, dt * 6);
+      if (Math.hypot(dx, dy) < 18) {
+        spawnBurst(alb.x, alb.y, v.color, 6);
+        game.vapours.splice(i, 1);
+      }
+      continue;
+    }
+
+    // Gentle rising drift steering softly toward the alembic X position
+    v.y -= v.speedY * dt;
+    const pullToAlembic = (alb.x - v.x) * 0.28 * dt;
+    v.x += pullToAlembic + Math.sin(game.elapsed * 2.2 + v.phase) * 18 * dt;
+
+    if (v.y <= alb.y + 22) {
+      v.stage = "condensing";
+      continue;
+    }
+
+    // Player can capture/condense rising vapour directly while playing
+    if (
+      game.state === GameState.PLAYING &&
+      circleOverlap(game.player.x, game.player.y, game.player.radius, v.x, v.y, v.r + 3)
+    ) {
+      spawnBurst(v.x, v.y, v.color, 7);
+      game.vapours.splice(i, 1);
+      alb.vapourCharge += 1;
+      if (alb.vapourCharge >= 3) {
+        alb.vapourCharge = 0;
+        alb.storedVials += 1;
+      }
+      updateHudStats();
+    }
+  }
 
   // Update burst particles
   for (let i = game.particles.length - 1; i >= 0; i--) {
@@ -1237,6 +1314,37 @@ function drawHazards() {
   }
 }
 
+function drawVapours() {
+  for (let i = 0; i < game.vapours.length; i++) {
+    const v = game.vapours[i];
+    ctx.save();
+    ctx.translate(v.x, v.y);
+
+    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, v.r * 2.4);
+    glow.addColorStop(0, v.color === CONFIG.colors.brassBright
+      ? "rgba(239, 211, 133, 0.52)"
+      : "rgba(92, 200, 215, 0.48)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, v.r * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = v.color;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.arc(0, 0, v.r * 0.75, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+    ctx.beginPath();
+    ctx.arc(-v.r * 0.22, -v.r * 0.22, v.r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
 function drawParticles() {
   for (let i = 0; i < game.particles.length; i++) {
     const pt = game.particles[i];
@@ -1331,6 +1439,7 @@ function render() {
   drawHorologyMotif();
   drawMotes();
   drawPlatforms();
+  drawVapours();
   drawAlembic();
   drawVials();
   drawHazards();
