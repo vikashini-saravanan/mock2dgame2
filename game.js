@@ -78,13 +78,19 @@ const game = {
   // Playable clockwork alchemist character
   player: {
     x: CONFIG.width / 2,
-    y: CONFIG.height / 2 + 30,
+    y: 446,
     vx: 0,
     vy: 0,
     radius: 22,
-    maxSpeed: 240,
-    accel: 1450,
-    friction: 1150,
+    footOffset: 22,
+    maxSpeed: 260,
+    accel: 1600,
+    friction: 1350,
+    airControl: 0.72,
+    gravity: 1250,
+    jumpForce: 530,
+    grounded: false,
+    coyoteTimer: 0,
     facing: 1, // 1 = right, -1 = left
     moving: false,
     walkCycle: 0,
@@ -93,6 +99,21 @@ const game = {
     trail: [],
     trailTimer: 0,
   },
+  // Brass clockwork platforms inside the pocket watch chamber
+  platforms: [
+    // Main laboratory floor
+    { x: 36, y: 470, w: 888, h: 24, isFloor: true },
+    // Lower tier platforms
+    { x: 110, y: 378, w: 185, h: 16 },
+    { x: 665, y: 378, w: 185, h: 16 },
+    // Mid tier centerpiece bridge
+    { x: 355, y: 300, w: 250, h: 16 },
+    // Upper tier perches
+    { x: 150, y: 218, w: 165, h: 16 },
+    { x: 645, y: 218, w: 165, h: 16 },
+    // Top apex platform
+    { x: 405, y: 144, w: 150, h: 16 },
+  ],
   gears: [
     // Deep background structural gears
     { x: 165, y: 120, outer: 112, inner: 98, teeth: 20, spokes: 6, speed: 0.08, phase: 0.2, style: "dark", jewel: "ruby" },
@@ -243,68 +264,54 @@ function update(dt) {
   }
 
   let moveX = 0;
-  let moveY = 0;
 
-  if (input.keys.has("w") || input.keys.has("arrowup")) moveY -= 1;
-  if (input.keys.has("s") || input.keys.has("arrowdown")) moveY += 1;
   if (input.keys.has("a") || input.keys.has("arrowleft")) moveX -= 1;
   if (input.keys.has("d") || input.keys.has("arrowright")) moveX += 1;
 
+  const jumpPressed =
+    input.keys.has(" ") || input.keys.has("w") || input.keys.has("arrowup");
+
   const p = game.player;
-  const hasInput = moveX !== 0 || moveY !== 0;
+  const accelFactor = p.grounded ? 1 : p.airControl;
 
-  if (hasInput) {
-    const length = Math.hypot(moveX, moveY);
-    moveX /= length;
-    moveY /= length;
-
-    p.vx += moveX * p.accel * dt;
-    p.vy += moveY * p.accel * dt;
-
-    if (moveX < -0.01) p.facing = -1;
-    else if (moveX > 0.01) p.facing = 1;
+  if (moveX !== 0) {
+    p.vx += moveX * p.accel * accelFactor * dt;
+    p.facing = moveX < 0 ? -1 : 1;
   } else {
-    // Smooth friction deceleration when no movement keys are held
-    const speed = Math.hypot(p.vx, p.vy);
-    if (speed > 0) {
-      const drop = p.friction * dt;
-      const newSpeed = Math.max(0, speed - drop);
-      const scale = newSpeed / speed;
-      p.vx *= scale;
-      p.vy *= scale;
+    // Smooth friction deceleration (slightly softer in mid-air)
+    const speedX = Math.abs(p.vx);
+    if (speedX > 0) {
+      const drop = p.friction * (p.grounded ? 1 : 0.45) * dt;
+      const newSpeed = Math.max(0, speedX - drop);
+      p.vx = Math.sign(p.vx) * newSpeed;
     }
   }
 
-  // Clamp velocity to maxSpeed so diagonal movement is consistent
-  const currentSpeed = Math.hypot(p.vx, p.vy);
-  if (currentSpeed > p.maxSpeed) {
-    const clampScale = p.maxSpeed / currentSpeed;
-    p.vx *= clampScale;
-    p.vy *= clampScale;
-  }
+  // Clamp horizontal speed
+  p.vx = Math.max(-p.maxSpeed, Math.min(p.maxSpeed, p.vx));
 
-  const speedRatio = Math.min(1, Math.hypot(p.vx, p.vy) / p.maxSpeed);
-  p.moving = speedRatio > 0.08;
-
-  if (p.moving) {
-    p.walkCycle += dt * (4 + speedRatio * 9);
-    p.bobOffset = Math.abs(Math.sin(p.walkCycle)) * (1.5 + speedRatio * 3);
+  // Coyote time allows jumping briefly after walking off a platform edge
+  if (p.grounded) {
+    p.coyoteTimer = 0.1;
   } else {
-    // Gentle idle breathing bob
-    p.walkCycle += dt * 2.5;
-    p.bobOffset = Math.sin(p.walkCycle) * 1.6;
+    p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
   }
 
-  // Subtle lean in the horizontal velocity direction
-  const targetTilt = (p.vx / p.maxSpeed) * 0.1;
-  p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 10);
+  if (jumpPressed && p.coyoteTimer > 0) {
+    p.vy = -p.jumpForce;
+    p.grounded = false;
+    p.coyoteTimer = 0;
+  }
 
+  // Apply gravity
+  p.vy += p.gravity * dt;
+
+  const prevBottom = p.y + p.footOffset;
   p.x += p.vx * dt;
   p.y += p.vy * dt;
 
-  // Keep player inside the canvas bounds and damp velocity on walls
+  // Keep player inside horizontal canvas bounds
   const padX = p.radius + 10;
-  const padY = p.radius + 14;
   if (p.x < padX) {
     p.x = padX;
     p.vx = Math.max(0, p.vx);
@@ -312,21 +319,64 @@ function update(dt) {
     p.x = CONFIG.width - padX;
     p.vx = Math.min(0, p.vx);
   }
-  if (p.y < padY) {
-    p.y = padY;
-    p.vy = Math.max(0, p.vy);
-  } else if (p.y > CONFIG.height - padY) {
-    p.y = CONFIG.height - padY;
-    p.vy = Math.min(0, p.vy);
+
+  // Resolve top-surface landing collisions with clockwork platforms
+  p.grounded = false;
+  const newBottom = p.y + p.footOffset;
+  if (p.vy >= 0) {
+    for (let i = 0; i < game.platforms.length; i++) {
+      const plat = game.platforms[i];
+      const withinX = p.x + 12 > plat.x && p.x - 12 < plat.x + plat.w;
+      const crossedTop = prevBottom <= plat.y + 8 && newBottom >= plat.y;
+      if (withinX && crossedTop) {
+        p.y = plat.y - p.footOffset;
+        p.vy = 0;
+        p.grounded = true;
+        break;
+      }
+    }
   }
 
-  // Emit subtle aether trail while moving briskly
-  if (speedRatio > 0.35) {
+  // Fallback floor clamp
+  const floorY = CONFIG.height - p.footOffset - 8;
+  if (p.y > floorY) {
+    p.y = floorY;
+    p.vy = 0;
+    p.grounded = true;
+  }
+
+  // Top ceiling clamp
+  if (p.y < p.radius + 12) {
+    p.y = p.radius + 12;
+    p.vy = Math.max(0, p.vy);
+  }
+
+  const speedRatio = Math.min(1, Math.abs(p.vx) / p.maxSpeed);
+  p.moving = p.grounded && speedRatio > 0.08;
+
+  if (p.moving) {
+    p.walkCycle += dt * (4 + speedRatio * 9);
+    p.bobOffset = Math.abs(Math.sin(p.walkCycle)) * (1.5 + speedRatio * 3);
+  } else if (p.grounded) {
+    // Gentle idle breathing bob
+    p.walkCycle += dt * 2.5;
+    p.bobOffset = Math.sin(p.walkCycle) * 1.6;
+  } else {
+    // Slight tuck while airborne
+    p.bobOffset = 0;
+  }
+
+  // Subtle lean in the horizontal velocity direction
+  const targetTilt = (p.vx / p.maxSpeed) * 0.1;
+  p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 10);
+
+  // Emit subtle aether trail while moving briskly or jumping
+  if (speedRatio > 0.35 || !p.grounded) {
     p.trailTimer += dt;
     if (p.trailTimer >= 0.045) {
       p.trailTimer = 0;
       p.trail.push({
-        x: p.x - p.facing * 8,
+        x: p.x - p.facing * 6,
         y: p.y + 12,
         r: 2.5 + speedRatio * 2,
         life: 0.35,
@@ -751,10 +801,54 @@ function drawPlayer() {
   ctx.restore();
 }
 
+function drawPlatforms() {
+  for (let i = 0; i < game.platforms.length; i++) {
+    const plat = game.platforms[i];
+    ctx.save();
+
+    // Platform drop shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+    ctx.beginPath();
+    ctx.roundRect(plat.x + 2, plat.y + 4, plat.w, plat.h, 4);
+    ctx.fill();
+
+    // Mahogany/brass body gradient
+    const grad = ctx.createLinearGradient(0, plat.y, 0, plat.y + plat.h);
+    grad.addColorStop(0, plat.isFloor ? "#4f3a1d" : "#5e4621");
+    grad.addColorStop(0.35, "#332515");
+    grad.addColorStop(1, "#1e150c");
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = CONFIG.colors.brass;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright top brass trim highlight
+    ctx.strokeStyle = "rgba(239, 211, 133, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(plat.x + 4, plat.y + 1.5);
+    ctx.lineTo(plat.x + plat.w - 4, plat.y + 1.5);
+    ctx.stroke();
+
+    // Small brass rivets at platform ends
+    ctx.fillStyle = CONFIG.colors.brassBright;
+    ctx.beginPath();
+    ctx.arc(plat.x + 10, plat.y + plat.h / 2, 2.2, 0, Math.PI * 2);
+    ctx.arc(plat.x + plat.w - 10, plat.y + plat.h / 2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
 function render() {
   drawBackground();
   drawHorologyMotif();
   drawMotes();
+  drawPlatforms();
   drawPlayer();
 }
 
