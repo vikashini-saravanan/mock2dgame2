@@ -62,6 +62,7 @@ const ui = {
   hudVials: document.getElementById("hudVials"),
   hudVapour: document.getElementById("hudVapour"),
   hudFractions: document.getElementById("hudFractions"),
+  hudLiquid: document.getElementById("hudLiquid"),
   hudHp: document.getElementById("hudHp"),
   hudPos: document.getElementById("hudPos"),
   hudFps: document.getElementById("hudFps"),
@@ -123,6 +124,9 @@ const game = {
     escapeAngle: 0,
     tickBoost: 0,
     fractions: 0,
+    liquid: 0,
+    condensing: false,
+    condenseProgress: 0, // 0..1 timed condensation cycle
     storedVials: 0,
     vapourCharge: 0,
     playerInRange: false,
@@ -244,16 +248,19 @@ function updateHudStats() {
   ui.hudVials.textContent = `${game.vialsCollected}/${game.vials.length}`;
   ui.hudVapour.textContent = `${game.alembic.vapourCharge}/3`;
   ui.hudFractions.textContent = String(game.alembic.fractions);
+  ui.hudLiquid.textContent = String(game.alembic.liquid);
   ui.hudHp.textContent = String(game.player.hp);
 }
 
 function tryCondenseFraction() {
   const a = game.alembic;
-  if (!a.playerInRange || a.storedVials <= 0) {
+  if (!a.playerInRange || a.storedVials <= 0 || a.condensing) {
     return;
   }
   a.storedVials -= 1;
   a.fractions += 1;
+  a.condensing = true;
+  a.condenseProgress = 0;
   a.tickBoost = 1.6;
   // Pull nearby vapour particles into the alembic dome
   for (let i = 0; i < game.vapours.length; i++) {
@@ -262,8 +269,7 @@ function tryCondenseFraction() {
       v.stage = "condensing";
     }
   }
-  spawnBurst(a.x, a.y - 10, CONFIG.colors.brassBright, 14);
-  spawnBurst(a.x, a.y + 4, CONFIG.colors.aether, 10);
+  spawnBurst(a.x, a.y - 10, CONFIG.colors.brassBright, 12);
   updateHudStats();
 }
 
@@ -279,6 +285,9 @@ function resetRun() {
   game.vials = createVials();
   game.vialsCollected = 0;
   game.alembic.fractions = 0;
+  game.alembic.liquid = 0;
+  game.alembic.condensing = false;
+  game.alembic.condenseProgress = 0;
   game.alembic.storedVials = 0;
   game.alembic.vapourCharge = 0;
   game.alembic.tickBoost = 0;
@@ -433,9 +442,20 @@ function update(dt) {
   if (alb.tickBoost > 0) {
     alb.tickBoost = Math.max(0, alb.tickBoost - dt);
   }
-  const tickRate = alb.tickBoost > 0 ? 11 : 4.2;
+  if (alb.condensing) {
+    alb.condenseProgress += dt * 0.85;
+    if (alb.condenseProgress >= 1) {
+      alb.condensing = false;
+      alb.condenseProgress = 0;
+      alb.liquid += 1;
+      spawnBurst(alb.x + 38, alb.y + 16, CONFIG.colors.aether, 16);
+      spawnBurst(alb.x, alb.y + 6, CONFIG.colors.brassBright, 10);
+      updateHudStats();
+    }
+  }
+  const tickRate = alb.tickBoost > 0 || alb.condensing ? 11 : 4.2;
   alb.palletAngle = Math.sin(game.elapsed * tickRate) * 0.28;
-  alb.escapeAngle += dt * (alb.tickBoost > 0 ? 4.2 : 1.1);
+  alb.escapeAngle += dt * (alb.tickBoost > 0 || alb.condensing ? 4.2 : 1.1);
 
   // Spawn and update vapour particles flowing into the alembic
   game.vapourSpawnTimer += dt;
@@ -1419,15 +1439,60 @@ function drawAlembic() {
     ctx.fill();
   }
 
+  // Condensation pressure progress arc when converting fraction -> liquid
+  if (a.condensing) {
+    ctx.strokeStyle = CONFIG.colors.aether;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 8, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * a.condenseProgress);
+    ctx.stroke();
+
+    // Falling liquid droplet down the condenser spout
+    const dropY = 14 + ((game.elapsed * 90) % 16);
+    ctx.fillStyle = CONFIG.colors.aether;
+    ctx.beginPath();
+    ctx.arc(38, dropY, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Condenser coil pipe connecting dome to liquid collector flask
+  ctx.strokeStyle = CONFIG.colors.brass;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(22, 14);
+  ctx.lineTo(38, 14);
+  ctx.lineTo(38, 22);
+  ctx.stroke();
+
+  // Liquid collector flask next to the alembic dome
+  ctx.fillStyle = "#192528";
+  ctx.strokeStyle = CONFIG.colors.brassBright;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(30, 12, 16, 18, 4);
+  ctx.fill();
+  ctx.stroke();
+  const liquidFill = Math.min(14, a.liquid * 3 + (a.condensing ? a.condenseProgress * 3 : 0));
+  if (liquidFill > 0) {
+    ctx.fillStyle = CONFIG.colors.aether;
+    ctx.beginPath();
+    ctx.roundRect(32, 28 - liquidFill, 12, liquidFill, 2);
+    ctx.fill();
+  }
+
   // Interactive prompt when player is near the apex alembic
   if (a.playerInRange && game.state === GameState.PLAYING) {
     ctx.font = "12px Georgia, serif";
     ctx.textAlign = "center";
     ctx.fillStyle = a.storedVials > 0 ? CONFIG.colors.brassBright : CONFIG.colors.ink;
-    const label =
-      a.storedVials > 0
-        ? `[E] Condense Vapour (${a.storedVials} ready)`
-        : "Collect Aether Vials to Condense";
+    let label;
+    if (a.condensing) {
+      label = `Condensing Liquid... ${Math.round(a.condenseProgress * 100)}%`;
+    } else if (a.storedVials > 0) {
+      label = `[E] Condense Vapour (${a.storedVials} ready)`;
+    } else {
+      label = "Collect Aether Vials to Condense";
+    }
     ctx.fillText(label, 0, -58);
   }
 
