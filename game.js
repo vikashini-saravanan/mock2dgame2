@@ -101,18 +101,29 @@ const game = {
   },
   // Brass clockwork platforms inside the pocket watch chamber
   platforms: [
-    // Main laboratory floor
-    { x: 36, y: 470, w: 888, h: 24, isFloor: true },
-    // Lower tier platforms
-    { x: 110, y: 378, w: 185, h: 16 },
-    { x: 665, y: 378, w: 185, h: 16 },
-    // Mid tier centerpiece bridge
-    { x: 355, y: 300, w: 250, h: 16 },
-    // Upper tier perches
-    { x: 150, y: 218, w: 165, h: 16 },
-    { x: 645, y: 218, w: 165, h: 16 },
-    // Top apex platform
-    { x: 405, y: 144, w: 150, h: 16 },
+    // Main laboratory floor deck
+    { x: 36, y: 470, w: 888, h: 24, type: "deck", isFloor: true },
+    // Lower tier gear-supported bridges
+    { x: 100, y: 380, w: 195, h: 16, type: "gearBridge", gearDir: 1 },
+    { x: 665, y: 380, w: 195, h: 16, type: "gearBridge", gearDir: -1 },
+    // Mid tier gently oscillating clockwork pendulum bridge
+    {
+      x: 365,
+      y: 300,
+      baseX: 365,
+      w: 230,
+      h: 16,
+      type: "pendulum",
+      amp: 58,
+      speed: 0.9,
+      phase: 0,
+      dx: 0,
+    },
+    // Upper tier spring-cog perches
+    { x: 138, y: 218, w: 170, h: 16, type: "springCog" },
+    { x: 652, y: 218, w: 170, h: 16, type: "springCog" },
+    // Top apex alembic dais
+    { x: 395, y: 142, w: 170, h: 18, type: "apex" },
   ],
   gears: [
     // Deep background structural gears
@@ -259,6 +270,18 @@ function update(dt) {
     }
   }
 
+  // Update moving clockwork platforms
+  for (let i = 0; i < game.platforms.length; i++) {
+    const plat = game.platforms[i];
+    if (plat.type === "pendulum") {
+      const nextX = plat.baseX + Math.sin(game.elapsed * plat.speed + plat.phase) * plat.amp;
+      plat.dx = nextX - plat.x;
+      plat.x = nextX;
+    } else {
+      plat.dx = 0;
+    }
+  }
+
   if (game.state !== GameState.PLAYING) {
     return;
   }
@@ -330,6 +353,7 @@ function update(dt) {
       const crossedTop = prevBottom <= plat.y + 8 && newBottom >= plat.y;
       if (withinX && crossedTop) {
         p.y = plat.y - p.footOffset;
+        p.x += plat.dx || 0;
         p.vy = 0;
         p.grounded = true;
         break;
@@ -801,10 +825,105 @@ function drawPlayer() {
   ctx.restore();
 }
 
+function drawMiniGear(cx, cy, radius, teeth, angle, strokeColor) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  const inner = radius * 0.78;
+  const step = (Math.PI * 2) / teeth;
+
+  ctx.beginPath();
+  for (let i = 0; i < teeth; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.25;
+    const a2 = a0 + step * 0.5;
+    const a3 = a0 + step * 0.75;
+    if (i === 0) ctx.moveTo(Math.cos(a0) * inner, Math.sin(a0) * inner);
+    else ctx.lineTo(Math.cos(a0) * inner, Math.sin(a0) * inner);
+    ctx.lineTo(Math.cos(a1) * radius, Math.sin(a1) * radius);
+    ctx.lineTo(Math.cos(a2) * radius, Math.sin(a2) * radius);
+    ctx.lineTo(Math.cos(a3) * inner, Math.sin(a3) * inner);
+  }
+  ctx.closePath();
+  ctx.fillStyle = "#2b1f13";
+  ctx.fill();
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.34, 0, Math.PI * 2);
+  ctx.fillStyle = CONFIG.colors.brassBright;
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawPlatforms() {
   for (let i = 0; i < game.platforms.length; i++) {
     const plat = game.platforms[i];
     ctx.save();
+
+    // Draw underside mechanical structures based on platform type
+    if (plat.type === "gearBridge") {
+      const angle = game.elapsed * 0.9 * (plat.gearDir || 1);
+      drawMiniGear(plat.x + 18, plat.y + plat.h + 4, 14, 10, angle, CONFIG.colors.brass);
+      drawMiniGear(plat.x + plat.w - 18, plat.y + plat.h + 4, 14, 10, -angle, CONFIG.colors.brass);
+      // Cross-truss struts
+      ctx.strokeStyle = "rgba(201, 162, 75, 0.32)";
+      ctx.lineWidth = 1.4;
+      for (let tx = plat.x + 34; tx < plat.x + plat.w - 34; tx += 28) {
+        ctx.beginPath();
+        ctx.moveTo(tx, plat.y + plat.h);
+        ctx.lineTo(tx + 14, plat.y + plat.h + 9);
+        ctx.lineTo(tx + 28, plat.y + plat.h);
+        ctx.stroke();
+      }
+    } else if (plat.type === "pendulum") {
+      // Guide rail track showing oscillation path
+      const railStart = plat.baseX - plat.amp + 10;
+      const railEnd = plat.baseX + plat.amp + plat.w - 10;
+      ctx.strokeStyle = "rgba(201, 162, 75, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(railStart, plat.y + plat.h / 2);
+      ctx.lineTo(railEnd, plat.y + plat.h / 2);
+      ctx.stroke();
+
+      // End pulley cogs on the track
+      drawMiniGear(railStart, plat.y + plat.h / 2, 7, 8, -game.elapsed * 1.4, CONFIG.colors.brassDark);
+      drawMiniGear(railEnd, plat.y + plat.h / 2, 7, 8, game.elapsed * 1.4, CONFIG.colors.brassDark);
+    } else if (plat.type === "springCog") {
+      // Twin coiled brass springs beneath perch
+      const sxPositions = [plat.x + 36, plat.x + plat.w - 36];
+      ctx.strokeStyle = CONFIG.colors.brass;
+      ctx.lineWidth = 1.6;
+      for (const sx of sxPositions) {
+        ctx.beginPath();
+        ctx.moveTo(sx - 6, plat.y + plat.h);
+        ctx.lineTo(sx + 6, plat.y + plat.h + 5);
+        ctx.lineTo(sx - 6, plat.y + plat.h + 10);
+        ctx.lineTo(sx + 6, plat.y + plat.h + 15);
+        ctx.stroke();
+      }
+      drawMiniGear(plat.x + plat.w / 2, plat.y + plat.h + 6, 11, 8, game.elapsed * 1.2, CONFIG.colors.copper);
+    } else if (plat.type === "apex") {
+      // Glowing aether conduit underneath the apex dais
+      const glow = ctx.createRadialGradient(
+        plat.x + plat.w / 2,
+        plat.y + plat.h + 2,
+        4,
+        plat.x + plat.w / 2,
+        plat.y + plat.h + 2,
+        58
+      );
+      glow.addColorStop(0, "rgba(92, 200, 215, 0.35)");
+      glow.addColorStop(1, "rgba(92, 200, 215, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(plat.x + plat.w / 2, plat.y + plat.h + 2, 58, 0, Math.PI * 2);
+      ctx.fill();
+      drawMiniGear(plat.x + plat.w / 2, plat.y + plat.h + 6, 12, 10, game.elapsed * 0.8, CONFIG.colors.aether);
+    }
 
     // Platform drop shadow
     ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
@@ -812,32 +931,59 @@ function drawPlatforms() {
     ctx.roundRect(plat.x + 2, plat.y + 4, plat.w, plat.h, 4);
     ctx.fill();
 
-    // Mahogany/brass body gradient
+    // Main mahogany & brass body gradient
     const grad = ctx.createLinearGradient(0, plat.y, 0, plat.y + plat.h);
-    grad.addColorStop(0, plat.isFloor ? "#4f3a1d" : "#5e4621");
-    grad.addColorStop(0.35, "#332515");
-    grad.addColorStop(1, "#1e150c");
+    if (plat.type === "apex") {
+      grad.addColorStop(0, "#7a5b28");
+      grad.addColorStop(0.45, "#3d2c16");
+      grad.addColorStop(1, "#1e160d");
+    } else if (plat.type === "pendulum") {
+      grad.addColorStop(0, "#5c4a2b");
+      grad.addColorStop(0.45, "#2f2416");
+      grad.addColorStop(1, "#1a130b");
+    } else {
+      grad.addColorStop(0, plat.isFloor ? "#4f3a1d" : "#5e4621");
+      grad.addColorStop(0.35, "#332515");
+      grad.addColorStop(1, "#1e150c");
+    }
     ctx.fillStyle = grad;
-    ctx.strokeStyle = CONFIG.colors.brass;
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle =
+      plat.type === "apex" ? CONFIG.colors.brassBright : CONFIG.colors.brass;
+    ctx.lineWidth = plat.type === "apex" ? 2 : 1.6;
     ctx.beginPath();
     ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 4);
     ctx.fill();
     ctx.stroke();
 
+    // Deck grating lines on the main floor
+    if (plat.type === "deck") {
+      ctx.strokeStyle = "rgba(239, 211, 133, 0.16)";
+      ctx.lineWidth = 1;
+      for (let gx = plat.x + 36; gx < plat.x + plat.w - 20; gx += 44) {
+        ctx.beginPath();
+        ctx.moveTo(gx, plat.y + 4);
+        ctx.lineTo(gx, plat.y + plat.h - 4);
+        ctx.stroke();
+      }
+    }
+
     // Bright top brass trim highlight
-    ctx.strokeStyle = "rgba(239, 211, 133, 0.55)";
+    ctx.strokeStyle =
+      plat.type === "apex"
+        ? "rgba(92, 200, 215, 0.65)"
+        : "rgba(239, 211, 133, 0.55)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(plat.x + 4, plat.y + 1.5);
     ctx.lineTo(plat.x + plat.w - 4, plat.y + 1.5);
     ctx.stroke();
 
-    // Small brass rivets at platform ends
-    ctx.fillStyle = CONFIG.colors.brassBright;
+    // Rivets at platform ends
+    ctx.fillStyle =
+      plat.type === "pendulum" ? CONFIG.colors.aether : CONFIG.colors.brassBright;
     ctx.beginPath();
-    ctx.arc(plat.x + 10, plat.y + plat.h / 2, 2.2, 0, Math.PI * 2);
-    ctx.arc(plat.x + plat.w - 10, plat.y + plat.h / 2, 2.2, 0, Math.PI * 2);
+    ctx.arc(plat.x + 10, plat.y + plat.h / 2, 2.3, 0, Math.PI * 2);
+    ctx.arc(plat.x + plat.w - 10, plat.y + plat.h / 2, 2.3, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
