@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Horology Alembic</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="game-shell">
+    <header class="game-header">
+      <h1>Horology Alembic</h1>
+      <p class="subtitle">Phase 1 &middot; Foundation &amp; Canvas</p>
+    </header>
+
+    <div class="canvas-frame">
+      <canvas id="gameCanvas" width="960" height="540" aria-label="Horology Alembic game canvas"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <h2 id="overlayTitle">Horology Alembic</h2>
+          <p id="overlayMessage">Press Start to enter the clockwork workshop.</p>
+          <button id="startBtn" type="button">Start</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="hud-bar">
+      <div class="hud-item">State: <span id="hudState">Title</span></div>
+      <div class="hud-item">FPS: <span id="hudFps">0</span></div>
+      <div class="hud-controls">WASD / Arrows: Move &middot; P / Esc: Pause</div>
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
