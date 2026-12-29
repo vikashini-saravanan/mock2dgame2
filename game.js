@@ -59,6 +59,7 @@ const ui = {
   instructionsBtn: document.getElementById("instructionsBtn"),
   backBtn: document.getElementById("backBtn"),
   hudState: document.getElementById("hudState"),
+  hudPos: document.getElementById("hudPos"),
   hudFps: document.getElementById("hudFps"),
 };
 
@@ -74,12 +75,16 @@ const game = {
   fpsTimer: 0,
   fpsFrames: 0,
   fps: 0,
-  // Placeholder player/alembic vessel for Phase 1 verification
-  vessel: {
+  // Playable clockwork alchemist character
+  player: {
     x: CONFIG.width / 2,
-    y: CONFIG.height / 2,
-    radius: 16,
+    y: CONFIG.height / 2 + 30,
+    radius: 22,
     speed: 220,
+    facing: 1, // 1 = right, -1 = left
+    moving: false,
+    walkCycle: 0,
+    bobOffset: 0,
   },
   gears: [
     // Deep background structural gears
@@ -233,19 +238,35 @@ function update(dt) {
   if (input.keys.has("a") || input.keys.has("arrowleft")) moveX -= 1;
   if (input.keys.has("d") || input.keys.has("arrowright")) moveX += 1;
 
-  if (moveX !== 0 || moveY !== 0) {
+  const p = game.player;
+  p.moving = moveX !== 0 || moveY !== 0;
+
+  if (p.moving) {
     const length = Math.hypot(moveX, moveY);
     moveX /= length;
     moveY /= length;
+    if (moveX < -0.01) p.facing = -1;
+    else if (moveX > 0.01) p.facing = 1;
+
+    p.walkCycle += dt * 11;
+    p.bobOffset = Math.abs(Math.sin(p.walkCycle)) * 4;
+  } else {
+    // Gentle idle breathing bob
+    p.walkCycle += dt * 2.5;
+    p.bobOffset = Math.sin(p.walkCycle) * 1.6;
   }
 
-  game.vessel.x += moveX * game.vessel.speed * dt;
-  game.vessel.y += moveY * game.vessel.speed * dt;
+  p.x += moveX * p.speed * dt;
+  p.y += moveY * p.speed * dt;
 
-  // Keep vessel inside the canvas bounds
-  const pad = game.vessel.radius + 8;
-  game.vessel.x = Math.max(pad, Math.min(CONFIG.width - pad, game.vessel.x));
-  game.vessel.y = Math.max(pad, Math.min(CONFIG.height - pad, game.vessel.y));
+  // Keep player inside the canvas bounds
+  const padX = p.radius + 10;
+  const padY = p.radius + 14;
+  p.x = Math.max(padX, Math.min(CONFIG.width - padX, p.x));
+  p.y = Math.max(padY, Math.min(CONFIG.height - padY, p.y));
+
+  // Update visible position in HUD
+  ui.hudPos.textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
 }
 
 function drawBackground() {
@@ -507,39 +528,140 @@ function drawHorologyMotif() {
   drawPocketWatchDial();
 }
 
-function drawVessel() {
-  const { x, y, radius } = game.vessel;
+function drawPlayer() {
+  const p = game.player;
+  const stride = p.moving ? Math.sin(p.walkCycle) * 6 : 0;
+  const armSwing = p.moving ? Math.sin(p.walkCycle) * 5 : Math.sin(game.elapsed * 2.5) * 1.5;
 
-  // Soft aether glow
-  const glow = ctx.createRadialGradient(x, y, 2, x, y, radius * 2.2);
-  glow.addColorStop(0, "rgba(92, 200, 215, 0.45)");
-  glow.addColorStop(1, "rgba(92, 200, 215, 0)");
-  ctx.fillStyle = glow;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+
+  // Ground shadow
+  const shadowScale = 1 - p.bobOffset * 0.04;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
   ctx.beginPath();
-  ctx.arc(x, y, radius * 2.2, 0, Math.PI * 2);
+  ctx.ellipse(0, 22, 18 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Brass flask outline
-  ctx.fillStyle = "rgba(92, 200, 215, 0.35)";
-  ctx.strokeStyle = CONFIG.colors.brassBright;
-  ctx.lineWidth = 2;
+  // Subtle brass position ring on the floor
+  ctx.strokeStyle = "rgba(92, 200, 215, 0.28)";
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.ellipse(0, 22, 24, 8, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Flip horizontally based on facing direction
+  ctx.save();
+  ctx.scale(p.facing, 1);
+  ctx.translate(0, -p.bobOffset);
+
+  // Aether glow behind backpack alembic
+  const aura = ctx.createRadialGradient(-10, -2, 2, -10, -2, 28);
+  aura.addColorStop(0, "rgba(92, 200, 215, 0.32)");
+  aura.addColorStop(1, "rgba(92, 200, 215, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(-10, -2, 28, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Backpack brass alembic flask
+  ctx.fillStyle = "#1d2a2e";
+  ctx.strokeStyle = CONFIG.colors.brassBright;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(-17, -12, 10, 18, 4);
   ctx.fill();
   ctx.stroke();
 
-  // Inner core
+  // Glowing liquid inside the alembic flask
+  const liquidLevel = 8 + Math.sin(game.elapsed * 4) * 1.5;
   ctx.fillStyle = CONFIG.colors.aether;
   ctx.beginPath();
-  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.roundRect(-15.5, 4 - liquidLevel, 7, liquidLevel, 2);
   ctx.fill();
+
+  // Animated legs / boots
+  ctx.fillStyle = "#2b2016";
+  ctx.strokeStyle = CONFIG.colors.brassDark;
+  ctx.lineWidth = 1.2;
+  // Back leg
+  ctx.beginPath();
+  ctx.roundRect(-7 - stride * 0.7, 10, 6, 12, 2);
+  ctx.fill();
+  ctx.stroke();
+  // Front leg
+  ctx.beginPath();
+  ctx.roundRect(1 + stride * 0.7, 10, 6, 12, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Alchemist coat / cloak body
+  ctx.fillStyle = "#3f2c1b";
+  ctx.strokeStyle = CONFIG.colors.brass;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-9, -8);
+  ctx.lineTo(9, -8);
+  ctx.lineTo(12, 13);
+  ctx.lineTo(-12, 13);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Brass chest trim / belt
+  ctx.fillStyle = CONFIG.colors.brass;
+  ctx.fillRect(-10, 2, 20, 3);
+  ctx.fillStyle = CONFIG.colors.brassBright;
+  ctx.fillRect(0, 1, 5, 5);
+
+  // Front arm holding a tiny lantern / pointer
+  ctx.strokeStyle = "#4d3520";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(6, -3);
+  ctx.lineTo(13, 3 + armSwing * 0.5);
+  ctx.stroke();
+
+  // Head
+  ctx.fillStyle = "#e8d2b4";
+  ctx.strokeStyle = CONFIG.colors.brassDark;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, -17, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Clockwork alchemist cap / brim
+  ctx.fillStyle = "#2b1d12";
+  ctx.strokeStyle = CONFIG.colors.brass;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, -20, 10.5, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillRect(-12, -21, 24, 3);
+
+  // Brass goggles with glowing aether lens
+  ctx.fillStyle = CONFIG.colors.brassBright;
+  ctx.beginPath();
+  ctx.arc(4, -17, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = CONFIG.colors.aether;
+  ctx.beginPath();
+  ctx.arc(4.5, -17, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+  ctx.restore();
 }
 
 function render() {
   drawBackground();
   drawHorologyMotif();
   drawMotes();
-  drawVessel();
+  drawPlayer();
 }
 
 function loop(timestamp) {
